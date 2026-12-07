@@ -1,0 +1,18 @@
+{
+  "name": "antigravity-html-preview",
+  "displayName": "HTML Preview",
+  "description": "Local interactive HTML live previewer in the Antigravity auxiliary side pane: workspace auto-discovery, sandboxed iframe rendering, crisp native vector zoom, auto-reload on save, selection quoting & element picker Q&A with AI, and one-click external browser open.",
+  "version": "1.0.0",
+  "author": {
+    "name": "lzygogo",
+    "url": "https://github.com/lzygogo"
+  },
+  "homepage": "https://github.com/lzygogo/antigravity-html-preview",
+  "repository": "https://github.com/lzygogo/antigravity-html-preview",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "在 HTML Preview 中预览当前工作区最新的 HTML 文件",
+    "打开 HTML Preview 侧边栏工作台",
+    "用 HTML Preview 预览指定路径的交互式网页看板"
+  ]
+}

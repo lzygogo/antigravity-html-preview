@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="16" y1="14" x2="112" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#0f766e"/>
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="36" y1="48" x2="92" y2="94" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+  </defs>
+  <!-- ~10% outer margin: tile spans 14..114 -->
+  <rect x="14" y="14" width="100" height="100" rx="22" fill="url(#bgGrad)" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2"/>
+  <!-- Browser header bar -->
+  <rect x="24" y="26" width="80" height="76" rx="12" fill="#0f172a" fill-opacity="0.92" stroke="#e2e8f0" stroke-opacity="0.25" stroke-width="1.5"/>
+  <circle cx="35" cy="36" r="3" fill="#f87171"/>
+  <circle cx="45" cy="36" r="3" fill="#fbbf24"/>
+  <circle cx="55" cy="36" r="3" fill="#34d399"/>
+  <rect x="64" y="33" width="30" height="6" rx="3" fill="#ffffff" fill-opacity="0.16"/>
+  <line x1="24" y1="45" x2="104" y2="45" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.2"/>
+  <!-- Code / Preview </> emblem -->
+  <path d="M47 61 L35 73 L47 85" stroke="#f8fafc" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M81 61 L93 73 L81 85" stroke="#f8fafc" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M70 57 L58 89" stroke="url(#accentGrad)" stroke-width="5.5" stroke-linecap="round"/>
+</svg>

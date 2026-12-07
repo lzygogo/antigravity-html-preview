@@ -1,0 +1,1354 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HTML Preview</title>
+  <script src="/preload.js"></script>
+  <style>
+    :root {
+      --bg: var(--background, #f7f8fa);
+      --fg: var(--foreground, #1f2328);
+      --muted: var(--muted-foreground, #656d76);
+      --surface: var(--card, rgba(127, 127, 127, 0.06));
+      --border-col: var(--border, rgba(127, 127, 127, 0.22));
+      --accent: var(--primary, #2563eb);
+      --accent-fg: #ffffff;
+      --danger: #dc2626;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border-col);
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+
+    .file-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex: 1 1 200px;
+      min-width: 160px;
+    }
+
+    .file-select {
+      flex: 1;
+      min-width: 0;
+      height: 26px;
+      padding: 0 6px;
+      border: 1px solid var(--border-col);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--fg);
+      font-size: 12px;
+      outline: none;
+    }
+
+    .controls-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .btn, .select-sm {
+      height: 26px;
+      padding: 0 8px;
+      border: 1px solid var(--border-col);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--fg);
+      font-size: 11.5px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .btn:hover {
+      border-color: var(--accent);
+    }
+
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn.is-active {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }
+
+    .btn-icon {
+      padding: 0 7px;
+      min-width: 26px;
+      justify-content: center;
+    }
+
+    .segmented {
+      display: inline-flex;
+      border: 1px solid var(--border-col);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .segmented .btn {
+      border: none;
+      border-radius: 0;
+      height: 24px;
+    }
+
+    .segmented .btn + .btn {
+      border-left: 1px solid var(--border-col);
+    }
+
+    .path-bar {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border-col);
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+
+    .path-bar.is-open {
+      display: flex;
+    }
+
+    .path-input {
+      flex: 1;
+      min-width: 0;
+      height: 26px;
+      padding: 0 8px;
+      border: 1px solid var(--border-col);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--fg);
+      font-size: 12px;
+      outline: none;
+    }
+
+    .status-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 3px 10px;
+      border-bottom: 1px solid var(--border-col);
+      color: var(--muted);
+      font-size: 11px;
+      flex-shrink: 0;
+      min-height: 22px;
+    }
+
+    .status-path {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .status-meta {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+
+    .stage {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      background: #ffffff;
+    }
+
+    .stage.is-source {
+      background: var(--bg);
+    }
+
+    .frame-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    iframe#previewFrame {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: none;
+      background: #ffffff;
+      transform-origin: 0 0;
+    }
+
+    pre#sourceView {
+      margin: 0;
+      padding: 12px 14px;
+      width: 100%;
+      height: 100%;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 12px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--fg);
+      background: var(--bg);
+      display: none;
+    }
+
+    .empty-state {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 24px;
+      text-align: center;
+      background: var(--bg);
+      color: var(--muted);
+    }
+
+    .empty-state.is-hidden {
+      display: none;
+    }
+
+    .empty-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--fg);
+    }
+
+    .error-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 10px;
+      background: rgba(220, 38, 38, 0.12);
+      color: var(--danger);
+      border-bottom: 1px solid rgba(220, 38, 38, 0.35);
+      font-size: 11.5px;
+      flex-shrink: 0;
+    }
+
+    .error-banner.is-visible {
+      display: flex;
+    }
+
+    .quote-bar {
+      position: fixed;
+      z-index: 60;
+      display: none;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 8px;
+      background: var(--bg);
+      color: var(--fg);
+      border: 1px solid var(--border-col);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+    }
+
+    .quote-bar.is-visible {
+      display: inline-flex;
+    }
+
+    .ask-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      background: rgba(0, 0, 0, 0.48);
+      backdrop-filter: blur(2px);
+    }
+
+    .ask-backdrop.is-open {
+      display: flex;
+    }
+
+    .ask-card {
+      width: 100%;
+      max-width: 520px;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px;
+      border-radius: 10px;
+      background: var(--bg);
+      color: var(--fg);
+      border: 1px solid var(--border-col);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.32);
+      overflow: hidden;
+    }
+
+    .ask-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .ask-header-info {
+      min-width: 0;
+    }
+
+    .ask-title {
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .ask-meta {
+      margin-top: 2px;
+      font-size: 11px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .ask-excerpt {
+      max-height: 110px;
+      overflow: auto;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border-col);
+      border-left: 3px solid var(--accent);
+      background: var(--surface);
+      font-size: 11.5px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .ask-html-toggle {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .ask-html-toggle.is-hidden {
+      display: none;
+    }
+
+    .ask-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .ask-chip {
+      height: 24px;
+      font-size: 11px;
+    }
+
+    .ask-input {
+      width: 100%;
+      min-height: 76px;
+      max-height: 160px;
+      resize: vertical;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border-col);
+      background: var(--bg);
+      color: var(--fg);
+      font-family: inherit;
+      font-size: 12px;
+      line-height: 1.5;
+      outline: none;
+    }
+
+    .ask-input:focus {
+      border-color: var(--accent);
+    }
+
+    .ask-footer {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      z-index: 100;
+      display: none;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: #1f2328;
+      color: #ffffff;
+      font-size: 11.5px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    .toast.is-visible {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="toolbar">
+      <div class="file-group">
+        <select id="fileSelect" class="file-select" title="选择工作区中的 HTML 文件"></select>
+        <button id="togglePathBtn" class="btn btn-icon" type="button" title="输入任意本地 HTML 路径">路径</button>
+        <button id="rescanBtn" class="btn btn-icon" type="button" title="重新扫描工作区 HTML 文件">扫描</button>
+      </div>
+
+      <div class="controls-group">
+        <div class="segmented" title="缩放比例">
+          <button id="zoomOutBtn" class="btn btn-icon" type="button" title="缩小">−</button>
+          <button id="zoomResetBtn" class="btn" type="button" title="重置为 100%">100%</button>
+          <button id="zoomInBtn" class="btn btn-icon" type="button" title="放大">+</button>
+        </div>
+        <select id="zoomSelect" class="select-sm" title="切换预览缩放或自适应宽度">
+          <option value="fit">自适应宽度</option>
+          <option value="0.5">50%</option>
+          <option value="0.65">65%</option>
+          <option value="0.75">75%</option>
+          <option value="0.85">85%</option>
+          <option value="1" selected>100%</option>
+          <option value="1.25">125%</option>
+          <option value="1.5">150%</option>
+          <option value="1.75">175%</option>
+          <option value="2">200%</option>
+        </select>
+
+        <button id="autoReloadBtn" class="btn is-active" type="button" title="保存文件后自动刷新预览">自动刷新</button>
+        <button id="reloadBtn" class="btn btn-icon" type="button" title="立即重新加载">刷新</button>
+
+        <div class="segmented" title="视图模式">
+          <button id="modePreviewBtn" class="btn is-active" type="button">预览</button>
+          <button id="modeSourceBtn" class="btn" type="button">源码</button>
+        </div>
+
+        <button id="pickElementBtn" class="btn" type="button" title="点击页面中的任意图表、表格或卡片以引用提问">框选元素</button>
+        <button id="openExternalBtn" class="btn" type="button" title="使用系统默认浏览器打开">浏览器打开</button>
+      </div>
+    </header>
+
+    <div id="pathBar" class="path-bar">
+      <input id="manualPathInput" class="path-input" type="text" placeholder="输入本地 .html / .htm 完整路径后回车打开，例如 D:\path\to\index.html" />
+      <button id="openManualPathBtn" class="btn is-active" type="button">打开</button>
+      <button id="closePathBarBtn" class="btn" type="button">取消</button>
+    </div>
+
+    <div id="errorBanner" class="error-banner">
+      <span id="errorText"></span>
+      <button id="closeErrorBtn" class="btn" type="button">关闭</button>
+    </div>
+
+    <div class="status-strip">
+      <span id="statusPath" class="status-path">未选择文件</span>
+      <span id="statusMeta" class="status-meta">就绪</span>
+    </div>
+
+    <main id="stage" class="stage">
+      <div id="frameWrap" class="frame-wrap">
+        <iframe
+          id="previewFrame"
+          sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"
+          referrerpolicy="no-referrer"
+        ></iframe>
+      </div>
+      <pre id="sourceView"></pre>
+      <div id="emptyState" class="empty-state">
+        <div class="empty-title">暂无可预览的 HTML 文件</div>
+        <div>在上方下拉框选择工作区内的 <code>.html</code> / <code>.htm</code> 文件，或点击「路径」输入任意本地文件路径。</div>
+      </div>
+    </main>
+  </div>
+
+  <div id="quoteBar" class="quote-bar" role="toolbar" aria-label="引用选中内容">
+    <button id="quoteAskBtn" class="btn is-active" type="button">💬 提问 AI</button>
+    <button id="quoteAttachBtn" class="btn" type="button">📎 直接引用</button>
+    <button id="quoteCopyBtn" class="btn" type="button">📋 复制</button>
+  </div>
+
+  <div id="askModal" class="ask-backdrop" role="dialog" aria-modal="true" aria-labelledby="askModalTitle">
+    <div class="ask-card">
+      <div class="ask-header">
+        <div class="ask-header-info">
+          <div id="askModalTitle" class="ask-title">引用 HTML 内容并提问</div>
+          <div id="askSourceMeta" class="ask-meta"></div>
+        </div>
+        <button id="askCloseBtn" class="btn btn-icon" type="button" aria-label="关闭">&times;</button>
+      </div>
+      <div id="askExcerpt" class="ask-excerpt"></div>
+      <label id="askIncludeHtmlRow" class="ask-html-toggle">
+        <input id="askIncludeHtml" type="checkbox" />
+        <span>附带 HTML 结构片段（便于精确定位元素/样式修改）</span>
+      </label>
+      <div class="ask-chips">
+        <button class="btn ask-chip" type="button" data-prompt="请解释这段内容表达的数据与结论。">解释这段内容</button>
+        <button class="btn ask-chip" type="button" data-prompt="请帮我修改这部分内容/样式：">帮我修改这部分</button>
+        <button class="btn ask-chip" type="button" data-prompt="请核查这里的数据与逻辑是否一致、准确。">核查这里的数据与逻辑</button>
+      </div>
+      <textarea id="askInput" class="ask-input" placeholder="输入你想问 AI 的问题或修改要求…（Ctrl+Enter 直接发送）"></textarea>
+      <div class="ask-footer">
+        <button id="askAttachBtn" class="btn" type="button">📎 引用到输入框</button>
+        <button id="askSendBtn" class="btn is-active" type="button">发送提问给 AI</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      const apiFetch = (url, options = {}) => {
+        if (window.sidecar && typeof window.sidecar.fetch === 'function') {
+          return window.sidecar.fetch(url, options);
+        }
+        const headers = new Headers(options.headers || {});
+        headers.set('Content-Type', 'application/json');
+        return fetch(url, { ...options, headers });
+      };
+
+      const fileSelect = document.getElementById('fileSelect');
+      const togglePathBtn = document.getElementById('togglePathBtn');
+      const rescanBtn = document.getElementById('rescanBtn');
+      const pathBar = document.getElementById('pathBar');
+      const manualPathInput = document.getElementById('manualPathInput');
+      const openManualPathBtn = document.getElementById('openManualPathBtn');
+      const closePathBarBtn = document.getElementById('closePathBarBtn');
+      const zoomOutBtn = document.getElementById('zoomOutBtn');
+      const zoomResetBtn = document.getElementById('zoomResetBtn');
+      const zoomInBtn = document.getElementById('zoomInBtn');
+      const zoomSelect = document.getElementById('zoomSelect');
+      const autoReloadBtn = document.getElementById('autoReloadBtn');
+      const reloadBtn = document.getElementById('reloadBtn');
+      const modePreviewBtn = document.getElementById('modePreviewBtn');
+      const modeSourceBtn = document.getElementById('modeSourceBtn');
+      const pickElementBtn = document.getElementById('pickElementBtn');
+      const openExternalBtn = document.getElementById('openExternalBtn');
+      const quoteBar = document.getElementById('quoteBar');
+      const quoteAskBtn = document.getElementById('quoteAskBtn');
+      const quoteAttachBtn = document.getElementById('quoteAttachBtn');
+      const quoteCopyBtn = document.getElementById('quoteCopyBtn');
+      const askModal = document.getElementById('askModal');
+      const askSourceMeta = document.getElementById('askSourceMeta');
+      const askCloseBtn = document.getElementById('askCloseBtn');
+      const askExcerpt = document.getElementById('askExcerpt');
+      const askIncludeHtmlRow = document.getElementById('askIncludeHtmlRow');
+      const askIncludeHtml = document.getElementById('askIncludeHtml');
+      const askInput = document.getElementById('askInput');
+      const askAttachBtn = document.getElementById('askAttachBtn');
+      const askSendBtn = document.getElementById('askSendBtn');
+      const toastEl = document.getElementById('toast');
+      const errorBanner = document.getElementById('errorBanner');
+      const errorText = document.getElementById('errorText');
+      const closeErrorBtn = document.getElementById('closeErrorBtn');
+      const statusPath = document.getElementById('statusPath');
+      const statusMeta = document.getElementById('statusMeta');
+      const stage = document.getElementById('stage');
+      const frameWrap = document.getElementById('frameWrap');
+      const previewFrame = document.getElementById('previewFrame');
+      const sourceView = document.getElementById('sourceView');
+      const emptyState = document.getElementById('emptyState');
+
+      const state = {
+        workspaceUris: [],
+        files: [],
+        activePath: '',
+        activeFileUri: '',
+        activeName: '',
+        activeMtimeMs: 0,
+        activeSize: 0,
+        rawHtml: '',
+        renderedHtml: '',
+        mode: 'preview', // 'preview' | 'source'
+        zoom: '1',       // 'fit' | numeric string
+        autoReload: true,
+        loading: false,
+        bridgeReady: false,
+        naturalContentWidth: 0,
+        pickMode: false,
+        currentSelection: null,
+        pendingAsk: null,
+        sendingAsk: false,
+      };
+
+      let toastTimer = null;
+      function showToast(msg, ms = 2200) {
+        if (!msg) return;
+        toastEl.textContent = String(msg);
+        toastEl.classList.add('is-visible');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.remove('is-visible');
+          toastTimer = null;
+        }, ms);
+      }
+
+      function hideQuoteBar() {
+        quoteBar.classList.remove('is-visible');
+        state.currentSelection = null;
+      }
+
+      function positionQuoteBarFromRect(rect, { isSource = false } = {}) {
+        if (!rect) return;
+        let left = Number(rect.left) || 0;
+        let top = Number(rect.top) || 0;
+        let bottom = Number(rect.bottom) || top;
+        const width = Number(rect.width) || 0;
+
+        if (!isSource) {
+          const frameRect = previewFrame.getBoundingClientRect();
+          left += frameRect.left;
+          top += frameRect.top;
+          bottom += frameRect.top;
+        }
+
+        quoteBar.classList.add('is-visible');
+        const barW = quoteBar.offsetWidth || 236;
+        const barH = quoteBar.offsetHeight || 34;
+
+        const centerX = left + width / 2 - barW / 2;
+        const clampedX = Math.min(Math.max(centerX, 8), Math.max(8, window.innerWidth - barW - 8));
+        let targetY = top - barH - 8;
+        if (targetY < 44) {
+          targetY = bottom + 8;
+        }
+        const clampedY = Math.min(Math.max(targetY, 44), Math.max(44, window.innerHeight - barH - 8));
+
+        quoteBar.style.left = `${Math.round(clampedX)}px`;
+        quoteBar.style.top = `${Math.round(clampedY)}px`;
+      }
+
+      function setPickMode(enabled) {
+        const next = Boolean(enabled) && state.mode === 'preview' && Boolean(state.activePath);
+        state.pickMode = next;
+        pickElementBtn.classList.toggle('is-active', next);
+        if (next) hideQuoteBar();
+        if (state.bridgeReady && previewFrame.contentWindow) {
+          previewFrame.contentWindow.postMessage({ type: 'html-preview-pick-mode', enabled: next }, '*');
+        }
+        if (next) {
+          showToast('已开启元素框选：点击页面中任意区域，Esc 取消', 2600);
+        }
+      }
+
+      function buildFormattedSelection({ text, htmlSnippet = '', contextHint = '', includeHtml = false }) {
+        const parts = [];
+        if (contextHint) parts.push(`[${contextHint}]`);
+        parts.push(text.trim());
+        if (includeHtml && htmlSnippet) {
+          parts.push(`HTML 片段:\n${htmlSnippet}`);
+        }
+        return parts.join('\n\n').slice(0, 6000);
+      }
+
+      function buildAgentQuestionMessage({ text, htmlSnippet = '', contextHint = '', includeHtml = false, question = '' }) {
+        const fileLabel = state.activePath || state.activeName || 'HTML 文件';
+        const loc = contextHint ? ` [${contextHint}]` : '';
+        const quoted = text
+          .trim()
+          .split('\n')
+          .map((line) => `> ${line}`)
+          .join('\n');
+        const sections = [`引用自 \`${fileLabel}\`${loc}：`, '', quoted];
+        if (includeHtml && htmlSnippet) {
+          sections.push('', '```html', htmlSnippet, '```');
+        }
+        const q = (question || '').trim() || '请结合上下文解释上述选中内容。';
+        sections.push('', q);
+        return sections.join('\n');
+      }
+
+      async function copyTextToClipboard(text) {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return ok;
+      }
+
+      async function attachQuoteToComposer(item, comment = '') {
+        if (!item || !item.text) return;
+        const selection = buildFormattedSelection(item);
+        const uri = state.activeFileUri || state.activePath;
+        const pageTitle = state.activeName || 'HTML Preview';
+
+        if (window.sidecar?.ui?.addArtifactComment) {
+          window.sidecar.ui.addArtifactComment({
+            uri,
+            selection,
+            comment: (comment || '').trim(),
+            pageTitle,
+          });
+          showToast('已引用到对话输入框');
+          return;
+        }
+
+        const fallbackText = comment ? `${selection}\n\n批注：${comment.trim()}` : selection;
+        try {
+          await copyTextToClipboard(fallbackText);
+          showToast('未检测到宿主对话窗口，已复制引用内容到剪贴板', 2800);
+        } catch {
+          showError('当前环境不支持挂载引用且复制失败');
+        }
+      }
+
+      async function sendAskToAgent(message) {
+        const convId =
+          window.sidecar?.conversationId ||
+          new URLSearchParams(window.location.search).get('conversationId') ||
+          '';
+
+        let result;
+        if (window.sidecar?.agent?.sendMessage && convId) {
+          result = await window.sidecar.agent.sendMessage(message, convId);
+        } else {
+          const res = await apiFetch('/api/agent/send', {
+            method: 'POST',
+            body: JSON.stringify({ message, conversationId: convId }),
+          });
+          result = await res.json();
+          if (!res.ok) {
+            throw new Error(result?.error || `发送失败 (${res.status})`);
+          }
+        }
+
+        if (result === false || result?.success === false || result?.error) {
+          throw new Error(result?.error || result?.message || '宿主未确认消息发送');
+        }
+        return result;
+      }
+
+      function openAskModal(item) {
+        if (!item || !item.text) return;
+        hideQuoteBar();
+        state.pendingAsk = { ...item };
+        const loc = item.contextHint ? ` · ${item.contextHint}` : '';
+        askSourceMeta.textContent = `${state.activeName || state.activePath}${loc}`;
+        askExcerpt.textContent = item.text;
+        const hasSnippet = Boolean(item.htmlSnippet);
+        askIncludeHtmlRow.classList.toggle('is-hidden', !hasSnippet);
+        askIncludeHtml.checked = Boolean(item.fromPicker && hasSnippet);
+        askInput.value = '';
+        askModal.classList.add('is-open');
+        setTimeout(() => askInput.focus(), 20);
+      }
+
+      function closeAskModal() {
+        askModal.classList.remove('is-open');
+        state.pendingAsk = null;
+      }
+
+      function showError(msg) {
+        if (!msg) {
+          errorBanner.classList.remove('is-visible');
+          errorText.textContent = '';
+          return;
+        }
+        errorText.textContent = String(msg);
+        errorBanner.classList.add('is-visible');
+      }
+
+      function formatBytes(bytes) {
+        if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+        if (bytes < 1024) return `${bytes} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+      }
+
+      function formatTime(ms) {
+        if (!ms) return '';
+        try {
+          return new Date(ms).toLocaleTimeString('zh-CN', { hour12: false });
+        } catch {
+          return '';
+        }
+      }
+
+      function getDeepLinkFileParam() {
+        const params = new URLSearchParams(window.location.search);
+        return params.get('file') || params.get('uri') || params.get('path') || '';
+      }
+
+      function computeEffectiveScale() {
+        if (state.zoom === 'fit') {
+          const w = stage.clientWidth || 800;
+          const targetW = Math.max(state.naturalContentWidth || 0, 1280);
+          return Math.min(1, Math.max(0.35, (w - 8) / targetW));
+        }
+        const parsed = parseFloat(state.zoom);
+        if (!Number.isFinite(parsed) || parsed <= 0) return 1;
+        return Math.min(2.5, Math.max(0.5, parsed));
+      }
+
+      function postZoomToFrame(scale) {
+        if (!previewFrame.contentWindow) return;
+        previewFrame.contentWindow.postMessage({ type: 'html-preview-zoom', scale }, '*');
+      }
+
+      function applyZoomLayout({ allowFallback = false } = {}) {
+        const scale = computeEffectiveScale();
+        const pct = Math.round(scale * 100);
+        zoomResetBtn.textContent = `${pct}%`;
+
+        frameWrap.style.width = '100%';
+        frameWrap.style.height = '100%';
+        previewFrame.style.width = '100%';
+        previewFrame.style.height = '100%';
+        previewFrame.style.transform = 'none';
+
+        if (state.bridgeReady && previewFrame.contentWindow) {
+          postZoomToFrame(scale);
+        } else if (allowFallback && state.activePath && !state.loading && !state.bridgeReady) {
+          openHtmlFile(state.activePath, { silent: true });
+        }
+      }
+
+      function renderViewMode() {
+        const hasDoc = Boolean(state.activePath);
+        emptyState.classList.toggle('is-hidden', hasDoc);
+        stage.classList.toggle('is-source', state.mode === 'source');
+        modePreviewBtn.classList.toggle('is-active', state.mode === 'preview');
+        modeSourceBtn.classList.toggle('is-active', state.mode === 'source');
+        pickElementBtn.disabled = !hasDoc || state.mode !== 'preview';
+        pickElementBtn.style.display = hasDoc && state.mode === 'preview' ? 'inline-flex' : 'none';
+        if (state.mode !== 'preview' && state.pickMode) {
+          setPickMode(false);
+        }
+        hideQuoteBar();
+
+        if (!hasDoc) {
+          frameWrap.style.display = 'none';
+          sourceView.style.display = 'none';
+          return;
+        }
+
+        if (state.mode === 'preview') {
+          frameWrap.style.display = 'block';
+          sourceView.style.display = 'none';
+          applyZoomLayout();
+        } else {
+          frameWrap.style.display = 'none';
+          sourceView.style.display = 'block';
+          sourceView.textContent = state.rawHtml;
+        }
+      }
+
+      function renderFileDropdown() {
+        fileSelect.innerHTML = '';
+        if (!state.files.length) {
+          const opt = document.createElement('option');
+          opt.value = '';
+          opt.textContent = '（未发现 HTML 文件）';
+          fileSelect.appendChild(opt);
+          return;
+        }
+
+        for (const f of state.files) {
+          const opt = document.createElement('option');
+          opt.value = f.path;
+          opt.textContent = f.relPath && f.relPath !== f.name ? `${f.name} — ${f.relPath}` : f.name;
+          if (state.activePath && f.path.toLowerCase() === state.activePath.toLowerCase()) {
+            opt.selected = true;
+          }
+          fileSelect.appendChild(opt);
+        }
+      }
+
+      async function openHtmlFile(targetPath, { silent = false } = {}) {
+        if (!targetPath || state.loading) return;
+        state.loading = true;
+        if (!silent) showError('');
+        try {
+          const res = await apiFetch('/api/html/read', {
+            method: 'POST',
+            body: JSON.stringify({
+              path: targetPath,
+              origin: window.location.origin,
+              zoom: computeEffectiveScale(),
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data?.error || `读取失败 (${res.status})`);
+          }
+
+          state.activePath = data.path;
+          state.activeFileUri = data.fileUri || '';
+          state.activeName = data.name || '';
+          state.activeMtimeMs = data.mtimeMs || 0;
+          state.activeSize = data.size || 0;
+          state.rawHtml = data.html || '';
+          state.renderedHtml = data.renderedHtml || data.html || '';
+          state.bridgeReady = false;
+          state.naturalContentWidth = 0;
+          if (state.pickMode) setPickMode(false);
+          hideQuoteBar();
+
+          if (!state.files.some((f) => f.path.toLowerCase() === data.path.toLowerCase())) {
+            state.files.unshift({
+              path: data.path,
+              name: data.name,
+              relPath: data.name,
+              mtimeMs: data.mtimeMs,
+              size: data.size,
+            });
+          }
+          renderFileDropdown();
+          previewFrame.srcdoc = state.renderedHtml;
+          sourceView.textContent = state.rawHtml;
+          statusPath.textContent = data.path;
+          statusPath.title = data.path;
+          statusMeta.textContent = `${formatBytes(data.size)} · 更新于 ${formatTime(data.mtimeMs)}`;
+          renderViewMode();
+        } catch (err) {
+          showError(err?.message || '打开 HTML 文件失败');
+        } finally {
+          state.loading = false;
+        }
+      }
+
+      async function refreshWorkspaceFiles({ extraFile = '', autoSelectFirst = false } = {}) {
+        try {
+          const res = await apiFetch('/api/workspace/list', {
+            method: 'POST',
+            body: JSON.stringify({
+              workspaceUris: state.workspaceUris,
+              extraFile,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data?.error || `扫描工作区失败 (${res.status})`);
+          }
+          state.files = Array.isArray(data.files) ? data.files : [];
+          renderFileDropdown();
+
+          if (extraFile) {
+            await openHtmlFile(extraFile);
+          } else if (autoSelectFirst && !state.activePath && state.files.length > 0) {
+            await openHtmlFile(state.files[0].path);
+          } else {
+            renderViewMode();
+          }
+        } catch (err) {
+          showError(err?.message || '扫描工作区失败');
+        }
+      }
+
+      async function pollActiveStat() {
+        if (!state.autoReload || !state.activePath || state.loading) return;
+        try {
+          const res = await apiFetch('/api/html/stat', {
+            method: 'POST',
+            body: JSON.stringify({ path: state.activePath }),
+          });
+          if (!res.ok) return;
+          const st = await res.json();
+          if (st.exists && st.mtimeMs && st.mtimeMs !== state.activeMtimeMs) {
+            await openHtmlFile(state.activePath, { silent: true });
+          }
+        } catch {
+          // Ignore transient polling error
+        }
+      }
+
+      fileSelect.addEventListener('change', () => {
+        if (fileSelect.value) {
+          openHtmlFile(fileSelect.value);
+        }
+      });
+
+      togglePathBtn.addEventListener('click', () => {
+        const opening = !pathBar.classList.contains('is-open');
+        pathBar.classList.toggle('is-open', opening);
+        if (opening) {
+          manualPathInput.value = state.activePath || '';
+          manualPathInput.focus();
+          manualPathInput.select();
+        }
+      });
+
+      closePathBarBtn.addEventListener('click', () => {
+        pathBar.classList.remove('is-open');
+      });
+
+      function submitManualPath() {
+        const val = manualPathInput.value.trim();
+        if (!val) return;
+        pathBar.classList.remove('is-open');
+        openHtmlFile(val);
+      }
+
+      openManualPathBtn.addEventListener('click', submitManualPath);
+      manualPathInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') submitManualPath();
+        if (e.key === 'Escape') pathBar.classList.remove('is-open');
+      });
+
+      rescanBtn.addEventListener('click', () => {
+        refreshWorkspaceFiles({ extraFile: state.activePath, autoSelectFirst: true });
+      });
+
+      zoomSelect.addEventListener('change', () => {
+        state.zoom = zoomSelect.value;
+        applyZoomLayout({ allowFallback: true });
+      });
+
+      zoomResetBtn.addEventListener('click', () => {
+        state.zoom = '1';
+        zoomSelect.value = '1';
+        applyZoomLayout({ allowFallback: true });
+      });
+
+      function stepZoom(delta) {
+        const current = computeEffectiveScale();
+        const next = Math.min(2.5, Math.max(0.5, Math.round((current + delta) * 100) / 100));
+        state.zoom = String(next);
+        const matchingOption = Array.from(zoomSelect.options).find((o) => o.value === state.zoom);
+        if (matchingOption) {
+          zoomSelect.value = state.zoom;
+        }
+        applyZoomLayout({ allowFallback: true });
+      }
+
+      zoomOutBtn.addEventListener('click', () => stepZoom(-0.1));
+      zoomInBtn.addEventListener('click', () => stepZoom(0.1));
+
+      autoReloadBtn.addEventListener('click', () => {
+        state.autoReload = !state.autoReload;
+        autoReloadBtn.classList.toggle('is-active', state.autoReload);
+      });
+
+      reloadBtn.addEventListener('click', () => {
+        if (state.activePath) {
+          openHtmlFile(state.activePath);
+        } else {
+          refreshWorkspaceFiles({ autoSelectFirst: true });
+        }
+      });
+
+      modePreviewBtn.addEventListener('click', () => {
+        state.mode = 'preview';
+        renderViewMode();
+      });
+
+      modeSourceBtn.addEventListener('click', () => {
+        state.mode = 'source';
+        renderViewMode();
+      });
+
+      pickElementBtn.addEventListener('click', () => {
+        setPickMode(!state.pickMode);
+      });
+
+      function checkSourceSelection() {
+        if (state.mode !== 'source' || !state.activePath) return;
+        const sel = window.getSelection();
+        if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+          hideQuoteBar();
+          return;
+        }
+        if (!sourceView.contains(sel.anchorNode)) {
+          hideQuoteBar();
+          return;
+        }
+        const text = String(sel.toString() || '').trim();
+        if (!text) {
+          hideQuoteBar();
+          return;
+        }
+        let lineHint = '源码';
+        try {
+          const range = sel.getRangeAt(0);
+          const preRange = document.createRange();
+          preRange.selectNodeContents(sourceView);
+          preRange.setEnd(range.startContainer, range.startOffset);
+          const startLine = preRange.toString().split('\n').length;
+          const lineCount = range.toString().split('\n').length;
+          const endLine = startLine + Math.max(0, lineCount - 1);
+          lineHint = startLine === endLine ? `源码 L${startLine}` : `源码 L${startLine}-L${endLine}`;
+          state.currentSelection = {
+            text: text.slice(0, 4000),
+            htmlSnippet: '',
+            contextHint: lineHint,
+            fromPicker: false,
+          };
+          positionQuoteBarFromRect(range.getBoundingClientRect(), { isSource: true });
+        } catch {
+          hideQuoteBar();
+        }
+      }
+
+      sourceView.addEventListener('mouseup', () => setTimeout(checkSourceSelection, 15));
+      sourceView.addEventListener('keyup', () => setTimeout(checkSourceSelection, 15));
+      sourceView.addEventListener('scroll', hideQuoteBar);
+
+      quoteAskBtn.addEventListener('click', () => {
+        if (state.currentSelection) openAskModal(state.currentSelection);
+      });
+
+      quoteAttachBtn.addEventListener('click', async () => {
+        if (!state.currentSelection) return;
+        const item = { ...state.currentSelection };
+        hideQuoteBar();
+        await attachQuoteToComposer(item, '');
+      });
+
+      quoteCopyBtn.addEventListener('click', async () => {
+        if (!state.currentSelection?.text) return;
+        const txt = state.currentSelection.text;
+        hideQuoteBar();
+        try {
+          await copyTextToClipboard(txt);
+          showToast('已复制选中内容');
+        } catch {
+          showError('复制失败');
+        }
+      });
+
+      askCloseBtn.addEventListener('click', closeAskModal);
+      askModal.addEventListener('click', (ev) => {
+        if (ev.target === askModal) closeAskModal();
+      });
+
+      document.querySelectorAll('.ask-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const prompt = chip.getAttribute('data-prompt') || '';
+          if (!prompt) return;
+          askInput.value = prompt;
+          askInput.focus();
+          askInput.setSelectionRange(askInput.value.length, askInput.value.length);
+        });
+      });
+
+      askAttachBtn.addEventListener('click', async () => {
+        if (!state.pendingAsk) return;
+        const item = {
+          ...state.pendingAsk,
+          includeHtml: askIncludeHtml.checked,
+        };
+        const comment = askInput.value.trim();
+        closeAskModal();
+        await attachQuoteToComposer(item, comment);
+      });
+
+      async function submitAskQuestion() {
+        if (!state.pendingAsk || state.sendingAsk) return;
+        state.sendingAsk = true;
+        askSendBtn.disabled = true;
+        askSendBtn.textContent = '发送中...';
+        showError('');
+        try {
+          const message = buildAgentQuestionMessage({
+            ...state.pendingAsk,
+            includeHtml: askIncludeHtml.checked,
+            question: askInput.value,
+          });
+          await sendAskToAgent(message);
+          closeAskModal();
+          showToast('已发送提问到当前对话');
+        } catch (err) {
+          showError(err?.message || '发送提问给 AI 失败');
+        } finally {
+          state.sendingAsk = false;
+          askSendBtn.disabled = false;
+          askSendBtn.textContent = '发送提问给 AI';
+        }
+      }
+
+      askSendBtn.addEventListener('click', submitAskQuestion);
+      askInput.addEventListener('keydown', (ev) => {
+        if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
+          ev.preventDefault();
+          submitAskQuestion();
+        }
+      });
+
+      window.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape') {
+          if (askModal.classList.contains('is-open')) {
+            closeAskModal();
+          } else if (state.pickMode) {
+            setPickMode(false);
+          } else {
+            hideQuoteBar();
+          }
+        }
+      });
+
+      let openExternalResetTimer = null;
+
+      openExternalBtn.addEventListener('click', async () => {
+        showError('');
+        if (!state.activePath) {
+          showError('请先选择一个 HTML 文件');
+          return;
+        }
+        if (openExternalResetTimer) {
+          clearTimeout(openExternalResetTimer);
+          openExternalResetTimer = null;
+        }
+        openExternalBtn.disabled = true;
+        openExternalBtn.textContent = '打开中...';
+        try {
+          const res = await apiFetch('/api/html/open-external', {
+            method: 'POST',
+            body: JSON.stringify({ path: state.activePath }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data?.error || '打开外部浏览器失败');
+          openExternalBtn.textContent = '已打开';
+          openExternalResetTimer = setTimeout(() => {
+            openExternalBtn.textContent = '浏览器打开';
+            openExternalResetTimer = null;
+          }, 1500);
+        } catch (err) {
+          openExternalBtn.textContent = '浏览器打开';
+          showError(err?.message || '打开外部浏览器失败');
+        } finally {
+          openExternalBtn.disabled = false;
+        }
+      });
+
+      closeErrorBtn.addEventListener('click', () => showError(''));
+
+      window.addEventListener('message', (ev) => {
+        if (!previewFrame.contentWindow || ev.source !== previewFrame.contentWindow) return;
+        const d = ev.data;
+        if (!d || typeof d !== 'object') return;
+        if (d.type === 'html-preview-ready') {
+          state.bridgeReady = true;
+          state.naturalContentWidth = Number(d.contentWidth) || 0;
+          applyZoomLayout();
+        } else if (d.type === 'html-preview-metrics') {
+          state.naturalContentWidth = Number(d.contentWidth) || state.naturalContentWidth;
+          if (state.zoom === 'fit') {
+            applyZoomLayout();
+          }
+        } else if (d.type === 'html-preview-selection') {
+          if (state.mode !== 'preview') return;
+          if (!d.hasSelection || !d.text) {
+            hideQuoteBar();
+            return;
+          }
+          state.currentSelection = {
+            text: String(d.text),
+            htmlSnippet: String(d.htmlSnippet || ''),
+            contextHint: String(d.contextHint || ''),
+            fromPicker: false,
+          };
+          positionQuoteBarFromRect(d.rect, { isSource: false });
+        } else if (d.type === 'html-preview-scroll') {
+          hideQuoteBar();
+        } else if (d.type === 'html-preview-element-picked') {
+          if (!state.pickMode || state.mode !== 'preview') return;
+          setPickMode(false);
+          openAskModal({
+            text: String(d.text || ''),
+            htmlSnippet: String(d.htmlSnippet || ''),
+            contextHint: String(d.contextHint || ''),
+            fromPicker: true,
+          });
+        } else if (d.type === 'html-preview-pick-cancelled') {
+          if (state.pickMode) setPickMode(false);
+        }
+      });
+
+      if (typeof ResizeObserver === 'function') {
+        const ro = new ResizeObserver(() => {
+          if (state.mode === 'preview' && state.zoom === 'fit') {
+            applyZoomLayout({ allowFallback: true });
+          }
+        });
+        ro.observe(stage);
+      }
+
+      window.addEventListener('popstate', () => {
+        const target = getDeepLinkFileParam();
+        if (target) openHtmlFile(target);
+      });
+
+      async function init() {
+        const initialFile = getDeepLinkFileParam();
+        if (window.sidecar && typeof window.sidecar.getWorkspaceUris === 'function') {
+          window.sidecar.onWorkspaceChange((uris) => {
+            state.workspaceUris = Array.isArray(uris) ? uris : [];
+            refreshWorkspaceFiles({
+              extraFile: state.activePath || initialFile,
+              autoSelectFirst: !initialFile,
+            });
+          });
+          const initialUris = await window.sidecar.getWorkspaceUris();
+          state.workspaceUris = Array.isArray(initialUris) ? initialUris : [];
+          await refreshWorkspaceFiles({
+            extraFile: initialFile,
+            autoSelectFirst: !initialFile,
+          });
+        } else {
+          await refreshWorkspaceFiles({
+            extraFile: initialFile,
+            autoSelectFirst: !initialFile,
+          });
+        }
+
+        setInterval(pollActiveStat, 1500);
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>

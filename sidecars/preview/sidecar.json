@@ -1,0 +1,25 @@
+{
+  "command": "node",
+  "args": [
+    "--max-old-space-size=192",
+    "server.mjs"
+  ],
+  "restart_policy": "always",
+  "display_name": "HTML Preview",
+  "description": "本地 HTML 交互式实时预览侧边栏（支持工作区自动发现、沙箱渲染、保存自动刷新、视口缩放与外部浏览器打开）",
+  "has_web_ui": true,
+  "ui_config": {
+    "display_name": "HTML Preview",
+    "views": [
+      {
+        "title": "HTML Preview",
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "file_extensions": [
+          ".html",
+          ".htm"
+        ]
+      }
+    ]
+  }
+}
