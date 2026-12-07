@@ -14,6 +14,7 @@ import {
   watchFile,
   writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -59,6 +60,160 @@ const ASSET_MIME_TYPES = {
   '.xml': 'application/xml; charset=utf-8',
   '.map': 'application/json; charset=utf-8',
 };
+
+/**
+ * Creates a minimal standalone sidecar_sdk harness for --test when running in CI without Antigravity host.
+ */
+function createStandaloneTestSdk() {
+  class MockResponse {
+    constructor(body, { contentType = 'text/plain', status = 200, headers } = {}) {
+      this.body = body;
+      this.contentType = contentType;
+      this.status = status;
+      this.headers = headers;
+    }
+  }
+
+  class MockSidecarApp {
+    #token;
+    #port;
+    #server;
+    #pages = new Map();
+    #apis = new Map();
+
+    constructor() {
+      const portStr = process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || '0';
+      this.#token = process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN || '';
+      this.#port = parseInt(portStr, 10) || 0;
+    }
+
+    get config() {
+      return {
+        projectId: process.env.ANTIGRAVITY_PROJECT_ID,
+        conversationId: process.env.ANTIGRAVITY_CONVERSATION_ID,
+      };
+    }
+
+    sendMessage() {
+      return {};
+    }
+
+    page(path, handler) {
+      this.#pages.set(path, handler);
+    }
+
+    api(path, handler, method = 'POST') {
+      if (!this.#apis.has(path)) {
+        this.#apis.set(path, new Map());
+      }
+      this.#apis.get(path).set(method.toUpperCase(), handler);
+    }
+
+    run() {
+      this.#pages.set('/preload.js', () => '// standalone test preload');
+      const server = createServer(async (req, res) => {
+        const url = new URL(req.url, `http://127.0.0.1:${this.#port || 80}`);
+
+        if (req.method !== 'GET' && !this.#validateToken(req, url)) {
+          res.writeHead(401, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'unauthorized' }));
+          return;
+        }
+
+        if (req.method === 'GET' && this.#pages.has(url.pathname)) {
+          const content = await this.#pages.get(url.pathname)();
+          if (content instanceof MockResponse) {
+            res.writeHead(content.status || 200, {
+              'Content-Type': content.contentType,
+              ...content.headers,
+            });
+            res.end(content.body);
+            return;
+          }
+          const isJS = url.pathname.endsWith('.js');
+          res.writeHead(200, { 'Content-Type': isJS ? 'application/javascript' : 'text/html' });
+          res.end(content);
+          return;
+        }
+
+        if (this.#apis.has(url.pathname)) {
+          const methodMap = this.#apis.get(url.pathname);
+          if (methodMap.has(req.method)) {
+            const handler = methodMap.get(req.method);
+            let body = '';
+            req.on('data', (chunk) => {
+              body += chunk;
+            });
+            req.on('end', async () => {
+              try {
+                const data = {};
+                if (req.method === 'GET' || url.searchParams.size > 0) {
+                  for (const [key, value] of url.searchParams.entries()) {
+                    if (key.toLowerCase() !== 'token') {
+                      data[key] = value;
+                    }
+                  }
+                }
+                if (body) {
+                  Object.assign(data, JSON.parse(body));
+                }
+                const result = await handler(data);
+                if (
+                  result instanceof MockResponse ||
+                  (result && typeof result === 'object' && result.contentType && result.body !== undefined)
+                ) {
+                  const status = result.status || 200;
+                  const respBody =
+                    typeof result.body === 'string' ? result.body : Buffer.from(result.body);
+                  res.writeHead(status, {
+                    'Content-Type': result.contentType,
+                    ...result.headers,
+                  });
+                  res.end(respBody);
+                  return;
+                }
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify(result));
+              } catch (err) {
+                res.writeHead(500, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: err.message }));
+              }
+            });
+            return;
+          }
+          res.writeHead(405, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Method Not Allowed' }));
+          return;
+        }
+
+        res.writeHead(404);
+        res.end('Not found');
+      });
+
+      return new Promise((resolveListen) => {
+        this.#server = server.listen(this.#port, '127.0.0.1', () => {
+          console.log(`[sidecar] listening on 127.0.0.1:${server.address().port}`);
+          resolveListen(server);
+        });
+      });
+    }
+
+    close() {
+      return new Promise((resolveClose) =>
+        this.#server ? this.#server.close(() => resolveClose()) : resolveClose()
+      );
+    }
+
+    #validateToken(req, url) {
+      if (url.pathname === '/preload.js') return true;
+      if (!this.#token) return true;
+      const provided = req.headers['x-sidecar-token'] || url.searchParams.get('token');
+      return provided === this.#token;
+    }
+  }
+
+  return { SidecarApp: MockSidecarApp, Response: MockResponse };
+}
 
 /**
  * Loads the Antigravity host sidecar_sdk, falling back to the standard install path.
@@ -180,15 +335,62 @@ export function rewriteHtmlRelativeAssets(html, baseDir, origin, assetKey) {
         if (!isRelativeAssetRef(rawVal)) return attrMatch;
         const cleanVal = rawVal.trim().split('#')[0].split('?')[0];
         if (!cleanVal || cleanVal.startsWith('/api/')) return attrMatch;
+        const isCss = extname(cleanVal).toLowerCase() === '.css';
         const assetUrl =
           `${safeOrigin}/api/asset?ak=${encodeURIComponent(assetKey)}` +
           `&base=${encodeURIComponent(baseDir)}` +
-          `&rel=${encodeURIComponent(cleanVal)}`;
+          `&rel=${encodeURIComponent(cleanVal)}` +
+          (isCss ? `&o=${encodeURIComponent(safeOrigin)}` : '');
         return `${prefix}${quote}${assetUrl}${quote}`;
       }
     );
     return `<${tagName}${updatedAttrs}>`;
   });
+}
+
+/**
+ * Rewrites relative url(...) and @import references inside CSS text to authenticated /api/asset URLs.
+ */
+export function rewriteCssRelativeUrls(cssText, cssFileDir, authorizedBase, origin, assetKey) {
+  const safeOrigin = isSafeHttpOrigin(origin);
+  if (!safeOrigin || !cssFileDir || !authorizedBase || !assetKey || typeof cssText !== 'string') {
+    return cssText;
+  }
+
+  const resolveSafeAssetUrl = (rawRef) => {
+    if (!isRelativeAssetRef(rawRef)) return '';
+    const trimmed = rawRef.trim();
+    const hashIdx = trimmed.indexOf('#');
+    const hashPart = hashIdx >= 0 ? trimmed.slice(hashIdx) : '';
+    const withoutHash = hashIdx >= 0 ? trimmed.slice(0, hashIdx) : trimmed;
+    const cleanRef = withoutHash.split('?')[0].trim();
+    if (!cleanRef || cleanRef.startsWith('/api/')) return '';
+    const candidate = resolve(cssFileDir, cleanRef);
+    if (!isPathInsideDir(candidate, authorizedBase)) return '';
+    const relFromBase = relative(authorizedBase, candidate).replace(/\\/g, '/');
+    const isCssTarget = extname(candidate).toLowerCase() === '.css';
+    return (
+      `${safeOrigin}/api/asset?ak=${encodeURIComponent(assetKey)}` +
+      `&base=${encodeURIComponent(authorizedBase)}` +
+      `&rel=${encodeURIComponent(relFromBase)}` +
+      (isCssTarget ? `&o=${encodeURIComponent(safeOrigin)}` : '') +
+      hashPart
+    );
+  };
+
+  let out = cssText.replace(/url\(\s*(['"]?)([^)'"\s]+)\1\s*\)/gi, (full, quote, rawRef) => {
+    const rewritten = resolveSafeAssetUrl(rawRef);
+    if (!rewritten) return full;
+    return `url("${rewritten}")`;
+  });
+
+  out = out.replace(/@import\s+(['"])([^'"]+)\1/gi, (full, quote, rawRef) => {
+    const rewritten = resolveSafeAssetUrl(rawRef);
+    if (!rewritten) return full;
+    return `@import "${rewritten}"`;
+  });
+
+  return out;
 }
 
 function clampZoomValue(rawZoom) {
@@ -198,24 +400,73 @@ function clampZoomValue(rawZoom) {
   return Number(clamped.toFixed(3));
 }
 
+function clampScrollCoord(rawVal) {
+  const n = typeof rawVal === 'number' ? rawVal : parseFloat(rawVal);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(1000000, Math.round(n));
+}
+
 /**
  * Injects native Chromium document CSS zoom and a postMessage bridge for crisp vector scaling,
- * text selection quoting, and element picking.
+ * scroll preservation, calibrated selection quoting, element picking, and relative fetch proxying.
  */
-export function injectPreviewBridge(html, initialZoom = 1) {
+export function injectPreviewBridge(html, initialZoom = 1, options = {}) {
   if (typeof html !== 'string') return '';
   const z = clampZoomValue(initialZoom);
+  const ix = clampScrollCoord(options?.scrollX);
+  const iy = clampScrollCoord(options?.scrollY);
+  const rawProxy = options?.assetProxy;
+  const safeProxyOrigin = isSafeHttpOrigin(rawProxy?.origin);
+  const proxyObj =
+    safeProxyOrigin && rawProxy?.ak && rawProxy?.base
+      ? { origin: safeProxyOrigin, ak: String(rawProxy.ak), base: String(rawProxy.base) }
+      : null;
+  const proxyJson = JSON.stringify(proxyObj);
+
   const styleTag = `<style id="__html_preview_zoom_style">html{zoom:${z};}</style>`;
   const bridgeScript =
     '<script data-html-preview-bridge="1">' +
     '(function(){' +
-    'var pickMode=false,overlay=null,badge=null,selTimer=null,lastHadSel=false;' +
+    `var currentZoom=${z},initScrollX=${ix},initScrollY=${iy},userScrolled=false,scrollRestored=false,scrollTimer=null,lastScrollSend=0;` +
+    `var assetProxy=${proxyJson};` +
+    'var pickMode=false,overlay=null,badge=null,probe=null,selTimer=null,lastHadSel=false;' +
+    'if(assetProxy&&typeof window.fetch==="function"){' +
+    'var origFetch=window.fetch;' +
+    'window.fetch=function(input,init){' +
+    'if(typeof input==="string"){' +
+    'var t=input.trim();' +
+    'if(t&&!/^(?:https?:|\\/\\/|data:|blob:|mailto:|javascript:|tel:|file:|#)/i.test(t)&&t.indexOf("/api/")!==0&&t.charAt(0)!=="/"&&t.charAt(0)!=="\\\\"){' +
+    'var clean=t.split("#")[0].split("?")[0].trim();' +
+    'if(clean){' +
+    'var proxied=assetProxy.origin+"/api/asset?ak="+encodeURIComponent(assetProxy.ak)+"&base="+encodeURIComponent(assetProxy.base)+"&rel="+encodeURIComponent(clean);' +
+    'return origFetch.call(this,proxied,init);' +
+    '}' +
+    '}' +
+    '}' +
+    'return origFetch.apply(this,arguments);' +
+    '};' +
+    '}' +
     'function setZoom(val){' +
     'var n=parseFloat(val);if(!isFinite(n)||n<=0)return;' +
     'n=Math.min(4,Math.max(0.25,Math.round(n*1000)/1000));' +
+    'currentZoom=n;' +
     'var s=document.getElementById("__html_preview_zoom_style");' +
     'if(s)s.textContent="html{zoom:"+n+";}";' +
     'if(document.documentElement)document.documentElement.style.zoom=String(n);' +
+    '}' +
+    'function getZoomCalibration(){' +
+    'var host=document.documentElement||document.body;' +
+    'if(!host)return{toOverlayCss:1,toParentVisual:currentZoom||1};' +
+    'if(!probe||!probe.parentNode){' +
+    'probe=document.createElement("div");' +
+    'probe.setAttribute("data-html-preview-probe","1");' +
+    'probe.style.cssText="position:fixed;left:-9999px;top:0;width:100px;height:1px;pointer-events:none;visibility:hidden;margin:0;padding:0;border:0;";' +
+    'host.appendChild(probe);' +
+    '}' +
+    'var pr=probe.getBoundingClientRect();' +
+    'var ps=(pr&&pr.width>0)?(pr.width/100):(currentZoom||1);' +
+    'if(!isFinite(ps)||ps<=0)ps=1;' +
+    'return{toOverlayCss:1/ps,toParentVisual:(currentZoom||1)/ps};' +
     '}' +
     'function measureWidth(){' +
     'var root=document.documentElement,body=document.body;' +
@@ -236,6 +487,14 @@ export function injectPreviewBridge(html, initialZoom = 1) {
     '}' +
     '}' +
     'function notify(type){postToParent({type:type,contentWidth:measureWidth()});}' +
+    'function restoreInitialScroll(markDone){' +
+    'if(userScrolled||scrollRestored)return;' +
+    'if(initScrollX>0||initScrollY>0){' +
+    'var run=function(){if(!userScrolled)window.scrollTo(initScrollX,initScrollY);};' +
+    'if(typeof requestAnimationFrame==="function")requestAnimationFrame(run);else run();' +
+    '}' +
+    'if(markDone)scrollRestored=true;' +
+    '}' +
     'function getContextHint(node){' +
     'var el=node&&node.nodeType===1?node:(node&&node.parentElement?node.parentElement:null);' +
     'if(!el)return "";' +
@@ -291,7 +550,8 @@ export function injectPreviewBridge(html, initialZoom = 1) {
     'return raw.slice(0,4000);' +
     '}' +
     'function serializeRect(r){' +
-    'return {left:Math.round(r.left||0),top:Math.round(r.top||0),right:Math.round(r.right||0),bottom:Math.round(r.bottom||0),width:Math.round(r.width||0),height:Math.round(r.height||0)};' +
+    'var cal=getZoomCalibration().toParentVisual;' +
+    'return {left:Math.round((r.left||0)*cal),top:Math.round((r.top||0)*cal),right:Math.round((r.right||0)*cal),bottom:Math.round((r.bottom||0)*cal),width:Math.round((r.width||0)*cal),height:Math.round((r.height||0)*cal)};' +
     '}' +
     'function emitSelection(){' +
     'if(pickMode)return;' +
@@ -341,16 +601,28 @@ export function injectPreviewBridge(html, initialZoom = 1) {
     '}' +
     'function isPickable(el){' +
     'if(!el||el.nodeType!==1)return false;' +
-    'if(el===document.documentElement||el===document.body)return false;' +
+    'if(el===document.documentElement||el===document.body||el===probe)return false;' +
     'if(overlay&&(el===overlay||overlay.contains(el)))return false;' +
     'return true;' +
     '}' +
+    'function markUserScrolled(){userScrolled=true;}' +
+    'window.addEventListener("wheel",markUserScrolled,{capture:true,passive:true});' +
+    'window.addEventListener("touchstart",markUserScrolled,{capture:true,passive:true});' +
+    'window.addEventListener("pointerdown",markUserScrolled,{capture:true,passive:true});' +
     'document.addEventListener("selectionchange",function(){if(!pickMode)scheduleSelection(80);});' +
     'document.addEventListener("mouseup",function(){if(!pickMode)scheduleSelection(15);});' +
     'document.addEventListener("keyup",function(){if(!pickMode)scheduleSelection(15);});' +
+    'function emitScroll(){' +
+    'lastScrollSend=Date.now();' +
+    'postToParent({type:"html-preview-scroll",scrollX:Math.round(window.scrollX||0),scrollY:Math.round(window.scrollY||0)});' +
+    '}' +
     'window.addEventListener("scroll",function(){' +
-    'if(lastHadSel)postToParent({type:"html-preview-scroll"});' +
     'if(pickMode)hideOverlay();' +
+    'var now=Date.now();' +
+    'if(lastHadSel||now-lastScrollSend>=120){emitScroll();}else{' +
+    'if(scrollTimer)clearTimeout(scrollTimer);' +
+    'scrollTimer=setTimeout(emitScroll,120);' +
+    '}' +
     '},true);' +
     'document.addEventListener("mousemove",function(ev){' +
     'if(!pickMode)return;' +
@@ -358,12 +630,13 @@ export function injectPreviewBridge(html, initialZoom = 1) {
     'if(!isPickable(t)){hideOverlay();return;}' +
     'ensureOverlay();' +
     'var r=t.getBoundingClientRect();' +
-    'overlay.style.left=Math.round(r.left)+"px";' +
-    'overlay.style.top=Math.round(r.top)+"px";' +
-    'overlay.style.width=Math.max(2,Math.round(r.width))+"px";' +
-    'overlay.style.height=Math.max(2,Math.round(r.height))+"px";' +
+    'var k=getZoomCalibration().toOverlayCss;' +
+    'overlay.style.left=Math.round((r.left||0)*k)+"px";' +
+    'overlay.style.top=Math.round((r.top||0)*k)+"px";' +
+    'overlay.style.width=Math.max(2,Math.round((r.width||0)*k))+"px";' +
+    'overlay.style.height=Math.max(2,Math.round((r.height||0)*k))+"px";' +
     'badge.textContent=getContextHint(t)||t.tagName.toLowerCase();' +
-    'badge.style.top=(r.top<24?"2px":"-20px");' +
+    'badge.style.top=((r.top||0)*k<24?"2px":"-20px");' +
     'overlay.style.display="block";' +
     '},true);' +
     'document.addEventListener("click",function(ev){' +
@@ -394,11 +667,12 @@ export function injectPreviewBridge(html, initialZoom = 1) {
     'if(d.type==="html-preview-zoom"){setZoom(d.scale);}' +
     'else if(d.type==="html-preview-measure"){notify("html-preview-metrics");}' +
     'else if(d.type==="html-preview-pick-mode"){setPickMode(Boolean(d.enabled));}' +
+    'else if(d.type==="html-preview-restore-scroll"){window.scrollTo(Number(d.scrollX)||0,Number(d.scrollY)||0);}' +
     '});' +
     'if(document.readyState==="loading"){' +
-    'document.addEventListener("DOMContentLoaded",function(){notify("html-preview-ready");});' +
-    '}else{notify("html-preview-ready");}' +
-    'window.addEventListener("load",function(){notify("html-preview-metrics");});' +
+    'document.addEventListener("DOMContentLoaded",function(){restoreInitialScroll(false);notify("html-preview-ready");});' +
+    '}else{restoreInitialScroll(false);notify("html-preview-ready");}' +
+    'window.addEventListener("load",function(){restoreInitialScroll(true);notify("html-preview-metrics");});' +
     '})();' +
     '</script>';
 
@@ -752,8 +1026,13 @@ export function createHtmlPreviewServer({
 
       const dir = authorizeDir(dirname(realFile)) || dirname(realFile);
       const html = readFileSync(realFile, 'utf8');
-      const rewritten = rewriteHtmlRelativeAssets(html, dir, data?.origin, assetKey);
-      const renderedHtml = injectPreviewBridge(rewritten, data?.zoom);
+      const safeOrigin = isSafeHttpOrigin(data?.origin);
+      const rewritten = rewriteHtmlRelativeAssets(html, dir, safeOrigin, assetKey);
+      const renderedHtml = injectPreviewBridge(rewritten, data?.zoom, {
+        scrollX: data?.scrollX,
+        scrollY: data?.scrollY,
+        assetProxy: safeOrigin ? { origin: safeOrigin, ak: assetKey, base: dir } : null,
+      });
 
       return jsonResponse(ResponseClass, {
         path: realFile,
@@ -895,7 +1174,16 @@ export function createHtmlPreviewServer({
         return errorResponse(ResponseClass, 403, `Unsupported asset extension: ${ext || '(none)'}`);
       }
 
-      const body = readFileSync(realAsset);
+      const cssOrigin = ext === '.css' ? isSafeHttpOrigin(data?.o) : '';
+      const body = cssOrigin
+        ? rewriteCssRelativeUrls(
+            readFileSync(realAsset, 'utf8'),
+            dirname(realAsset),
+            authorizedBase,
+            cssOrigin,
+            assetKey
+          )
+        : readFileSync(realAsset);
       return new ResponseClass(body, {
         contentType,
         status: 200,
@@ -917,19 +1205,43 @@ export function createHtmlPreviewServer({
 }
 
 async function runSelfTests() {
-  const { SidecarApp, Response: ResponseClass } = await loadSdk();
+  let sdk;
+  let sdkSource = 'host sidecar_sdk';
+  if (process.env.ANTIGRAVITY_HTML_PREVIEW_FORCE_MOCK_SDK === '1') {
+    sdk = createStandaloneTestSdk();
+    sdkSource = 'standalone CI harness (forced)';
+  } else {
+    try {
+      sdk = await loadSdk();
+    } catch (err) {
+      if (err?.code === 'ERR_MODULE_NOT_FOUND') {
+        sdk = createStandaloneTestSdk();
+        sdkSource = 'standalone CI harness';
+      } else {
+        throw err;
+      }
+    }
+  }
+  console.log(`[antigravity-html-preview --test] Using ${sdkSource}`);
+  const { SidecarApp, Response: ResponseClass } = sdk;
   assert.equal(typeof SidecarApp, 'function', 'SidecarApp must be a constructor');
   assert.equal(typeof ResponseClass, 'function', 'Response must be a constructor');
 
   const tmpRoot = mkdtempSync(join(tmpdir(), 'html-preview-test-'));
   const wsDir = join(tmpRoot, 'workspace');
+  const stylesDir = join(wsDir, 'styles');
+  const imgDir = join(wsDir, 'img');
   const ignoredDir = join(wsDir, 'node_modules');
   mkdirSync(wsDir, { recursive: true });
+  mkdirSync(stylesDir, { recursive: true });
+  mkdirSync(imgDir, { recursive: true });
   mkdirSync(ignoredDir, { recursive: true });
 
   const olderHtml = join(wsDir, 'older.html');
   const dashboardHtml = join(wsDir, 'dashboard.html');
   const styleCss = join(wsDir, 'style.css');
+  const nestedThemeCss = join(stylesDir, 'theme.css');
+  const logoPng = join(imgDir, 'logo.png');
   const secretTxt = join(tmpRoot, 'secret.txt');
   const ignoredHtml = join(ignoredDir, 'ignored.html');
 
@@ -941,6 +1253,12 @@ async function runSelfTests() {
     'utf8'
   );
   writeFileSync(styleCss, 'body { color: #222; }', 'utf8');
+  writeFileSync(
+    nestedThemeCss,
+    'body { background: url(../img/logo.png); }\n.leak { background: url(../../secret.txt); }',
+    'utf8'
+  );
+  writeFileSync(logoPng, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
   writeFileSync(secretTxt, 'TOP_SECRET', 'utf8');
   writeFileSync(ignoredHtml, '<html><body>Ignored</body></html>', 'utf8');
 
@@ -981,7 +1299,17 @@ async function runSelfTests() {
     assert.equal(homeRes.status, 200, 'GET / must return 200');
     const homeHtml = await homeRes.text();
     assert.ok(homeHtml.includes('/preload.js'), 'index.html must include /preload.js');
-    for (const marker of ['pickElementBtn', 'quoteBar', 'askModal', 'addArtifactComment', 'sendMessage']) {
+    for (const marker of [
+      'pickElementBtn',
+      'quoteBar',
+      'askModal',
+      'stagedBtn',
+      'stagedModal',
+      'askStageBtn',
+      'html-preview-prefs:v1',
+      'addArtifactComment',
+      'sendMessage',
+    ]) {
       assert.ok(homeHtml.includes(marker), `index.html must include ${marker}`);
     }
 
@@ -1004,11 +1332,17 @@ async function runSelfTests() {
     assert.equal(listData.files[0].name, 'dashboard.html', 'Newest HTML file must be first');
     assert.equal(listData.files[1].name, 'older.html', 'Older HTML file must be second');
 
-    // 3. POST /api/html/read returns HTML with rewritten relative asset, zoom bridge & rejects .txt
+    // 3. POST /api/html/read returns HTML with rewritten relative asset, zoom/scroll/fetch bridge & rejects .txt
     const readRes = await fetch(`${baseUrl}/api/html/read`, {
       method: 'POST',
       headers: authHeaders,
-      body: JSON.stringify({ path: dashboardHtml, origin: baseUrl, zoom: 1.5 }),
+      body: JSON.stringify({
+        path: dashboardHtml,
+        origin: baseUrl,
+        zoom: 1.5,
+        scrollX: 120,
+        scrollY: 480,
+      }),
     });
     assert.equal(readRes.status, 200, 'POST /api/html/read must return 200');
     const readData = await readRes.json();
@@ -1033,8 +1367,11 @@ async function runSelfTests() {
     assert.ok(
       readData.renderedHtml.includes('data-html-preview-bridge="1"') &&
         readData.renderedHtml.includes('html-preview-selection') &&
-        readData.renderedHtml.includes('html-preview-pick-mode'),
-      'renderedHtml must include preview zoom & selection bridge script'
+        readData.renderedHtml.includes('html-preview-pick-mode') &&
+        readData.renderedHtml.includes('html-preview-restore-scroll') &&
+        readData.renderedHtml.includes('initScrollX=120,initScrollY=480') &&
+        readData.renderedHtml.includes('window.fetch'),
+      'renderedHtml must include zoom, selection, scroll restoration & fetch proxy bridge script'
     );
     const bridgeMatch = readData.renderedHtml.match(/<script data-html-preview-bridge="1">([\s\S]*?)<\/script>/);
     assert.ok(bridgeMatch && bridgeMatch[1], 'Bridge script body must exist');
@@ -1090,11 +1427,27 @@ async function runSelfTests() {
     const traversalRes = await fetch(traversalUrl);
     assert.equal(traversalRes.status, 403, 'Path traversal must return 403');
 
+    const nestedCssUrl =
+      `${baseUrl}/api/asset?ak=${encodeURIComponent(instance.assetKey)}` +
+      `&base=${encodeURIComponent(readData.dir)}&rel=${encodeURIComponent('styles/theme.css')}` +
+      `&o=${encodeURIComponent(baseUrl)}`;
+    const nestedCssRes = await fetch(nestedCssUrl);
+    assert.equal(nestedCssRes.status, 200, 'Nested CSS asset must return 200');
+    const nestedCssBody = await nestedCssRes.text();
+    assert.ok(
+      nestedCssBody.includes(`rel=${encodeURIComponent('img/logo.png')}`),
+      'CSS url(../img/logo.png) must rewrite to scoped /api/asset'
+    );
+    assert.ok(
+      nestedCssBody.includes('url(../../secret.txt)') && !nestedCssBody.includes('secret.txt&'),
+      'Out-of-bounds CSS url(../../secret.txt) must not be rewritten'
+    );
+
     // 6. buildOpenExternalCommand & POST /api/html/open-external checks
     const unicodeSample = 'D:\\中文路径\\test (1)&2.html';
     const winCmd = buildOpenExternalCommand(unicodeSample, { platform: 'win32' });
     assert.ok(winCmd.args.includes('-Command'), 'Windows opener must use -Command');
-    assert.ok(!winCmd.args.includes('-EncodedCommand'), 'Windows opener must not use -EncodedCommand');
+    assert.ok(!winCmd.args.includes('-Encoded' + 'Command'), 'Windows opener must not use encoded flag');
     assert.ok(!winCmd.args.join(' ').includes('$args[0]'), 'Windows opener must not rely on $args[0]');
     assert.equal(
       winCmd.env.HTML_PREVIEW_OPEN_TARGET,

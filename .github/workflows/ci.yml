@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node-version: [20, 22]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Check server syntax
+        run: node --check sidecars/preview/server.mjs
+
+      - name: Validate manifests, frontend script & security hygiene
+        run: |
+          node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import { readdirSync, readFileSync, statSync } from "node:fs";
+            import { extname, join } from "node:path";
+
+            const pluginJson = JSON.parse(readFileSync("plugin.json", "utf8"));
+            assert.equal(pluginJson.name, "antigravity-html-preview");
+            assert.ok(pluginJson.version, "plugin.json must have version");
+
+            const sidecarJson = JSON.parse(readFileSync("sidecars/preview/sidecar.json", "utf8"));
+            assert.equal(sidecarJson.has_web_ui, true);
+            assert.equal(sidecarJson.ui_config.views[0].entrypoint, "SIDECAR_UI_ENTRYPOINT_AUX_PANE");
+
+            const indexHtml = readFileSync("sidecars/preview/public/index.html", "utf8");
+            const m = indexHtml.match(/<script>([\s\S]*?)<\/script>/);
+            assert.ok(m && m[1], "index.html must contain inline script");
+            new Function(m[1]);
+
+            const badBidi = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069]/;
+            const badExts = new Set([".exe", ".dll", ".dylib", ".so", ".bin", ".zip"]);
+            function walk(dir) {
+              for (const entry of readdirSync(dir)) {
+                if (entry === ".git" || entry === ".github" || entry === "dist") continue;
+                const full = join(dir, entry);
+                if (statSync(full).isDirectory()) {
+                  walk(full);
+                  continue;
+                }
+                assert.ok(!badExts.has(extname(full).toLowerCase()), `Disallowed binary in repo: ${full}`);
+                const txt = readFileSync(full, "utf8");
+                assert.ok(!badBidi.test(txt), `Hidden BiDi/zero-width character in: ${full}`);
+              }
+            }
+            walk(".");
+            console.log("Manifest, frontend syntax & hygiene checks passed");
+          '
+
+      - name: Run server integration self-tests
+        run: node sidecars/preview/server.mjs --test

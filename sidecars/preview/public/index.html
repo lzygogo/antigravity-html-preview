@@ -431,6 +431,110 @@
     .toast.is-visible {
       display: block;
     }
+
+    .is-hidden {
+      display: none !important;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: var(--accent-fg);
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 1;
+    }
+
+    .staged-card {
+      max-width: 600px;
+    }
+
+    .staged-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 44vh;
+      overflow: auto;
+      padding-right: 2px;
+    }
+
+    .staged-item {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border-col);
+      background: var(--surface);
+    }
+
+    .staged-item-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .staged-item-title {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 600;
+      color: var(--fg);
+    }
+
+    .staged-item-excerpt {
+      max-height: 68px;
+      overflow: auto;
+      padding: 5px 8px;
+      border-left: 2px solid var(--accent);
+      background: var(--bg);
+      border-radius: 4px;
+      font-size: 11px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .staged-item-comment {
+      width: 100%;
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border-col);
+      background: var(--bg);
+      color: var(--fg);
+      font-family: inherit;
+      font-size: 11.5px;
+      outline: none;
+    }
+
+    .staged-item-comment:focus {
+      border-color: var(--accent);
+    }
+
+    .staged-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .staged-footer-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
   </style>
 </head>
 <body>
@@ -470,6 +574,7 @@
         </div>
 
         <button id="pickElementBtn" class="btn" type="button" title="点击页面中的任意图表、表格或卡片以引用提问">框选元素</button>
+        <button id="stagedBtn" class="btn is-hidden" type="button" title="查看已暂存的批注并合并发给 AI">待发批注 <span id="stagedCount" class="badge">0</span></button>
         <button id="openExternalBtn" class="btn" type="button" title="使用系统默认浏览器打开">浏览器打开</button>
       </div>
     </header>
@@ -509,6 +614,7 @@
   <div id="quoteBar" class="quote-bar" role="toolbar" aria-label="引用选中内容">
     <button id="quoteAskBtn" class="btn is-active" type="button">💬 提问 AI</button>
     <button id="quoteAttachBtn" class="btn" type="button">📎 直接引用</button>
+    <button id="quoteStageBtn" class="btn" type="button">＋ 待发批注</button>
     <button id="quoteCopyBtn" class="btn" type="button">📋 复制</button>
   </div>
 
@@ -533,8 +639,30 @@
       </div>
       <textarea id="askInput" class="ask-input" placeholder="输入你想问 AI 的问题或修改要求…（Ctrl+Enter 直接发送）"></textarea>
       <div class="ask-footer">
+        <button id="askStageBtn" class="btn" type="button">＋ 加入待发批注</button>
         <button id="askAttachBtn" class="btn" type="button">📎 引用到输入框</button>
         <button id="askSendBtn" class="btn is-active" type="button">发送提问给 AI</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="stagedModal" class="ask-backdrop" role="dialog" aria-modal="true" aria-labelledby="stagedModalTitle">
+    <div class="ask-card staged-card">
+      <div class="ask-header">
+        <div class="ask-header-info">
+          <div id="stagedModalTitle" class="ask-title">待发批注篮</div>
+          <div id="stagedModalMeta" class="ask-meta">已暂存 0 条批注，支持逐条补充说明后一次发给 AI</div>
+        </div>
+        <button id="stagedCloseBtn" class="btn btn-icon" type="button" aria-label="关闭">&times;</button>
+      </div>
+      <div id="stagedList" class="staged-list"></div>
+      <textarea id="stagedSummaryInput" class="ask-input" style="min-height:54px;" placeholder="可选：补充汇总要求，例如「请按以上批注一并修改并优化排版」"></textarea>
+      <div class="staged-footer">
+        <button id="stagedClearBtn" class="btn" type="button">清空全部</button>
+        <div class="staged-footer-right">
+          <button id="stagedAttachAllBtn" class="btn" type="button">📎 全部引用到输入框</button>
+          <button id="stagedSendAllBtn" class="btn is-active" type="button">合并发送给 AI</button>
+        </div>
       </div>
     </div>
   </div>
@@ -568,10 +696,13 @@
       const modePreviewBtn = document.getElementById('modePreviewBtn');
       const modeSourceBtn = document.getElementById('modeSourceBtn');
       const pickElementBtn = document.getElementById('pickElementBtn');
+      const stagedBtn = document.getElementById('stagedBtn');
+      const stagedCount = document.getElementById('stagedCount');
       const openExternalBtn = document.getElementById('openExternalBtn');
       const quoteBar = document.getElementById('quoteBar');
       const quoteAskBtn = document.getElementById('quoteAskBtn');
       const quoteAttachBtn = document.getElementById('quoteAttachBtn');
+      const quoteStageBtn = document.getElementById('quoteStageBtn');
       const quoteCopyBtn = document.getElementById('quoteCopyBtn');
       const askModal = document.getElementById('askModal');
       const askSourceMeta = document.getElementById('askSourceMeta');
@@ -580,8 +711,17 @@
       const askIncludeHtmlRow = document.getElementById('askIncludeHtmlRow');
       const askIncludeHtml = document.getElementById('askIncludeHtml');
       const askInput = document.getElementById('askInput');
+      const askStageBtn = document.getElementById('askStageBtn');
       const askAttachBtn = document.getElementById('askAttachBtn');
       const askSendBtn = document.getElementById('askSendBtn');
+      const stagedModal = document.getElementById('stagedModal');
+      const stagedModalMeta = document.getElementById('stagedModalMeta');
+      const stagedCloseBtn = document.getElementById('stagedCloseBtn');
+      const stagedList = document.getElementById('stagedList');
+      const stagedSummaryInput = document.getElementById('stagedSummaryInput');
+      const stagedClearBtn = document.getElementById('stagedClearBtn');
+      const stagedAttachAllBtn = document.getElementById('stagedAttachAllBtn');
+      const stagedSendAllBtn = document.getElementById('stagedSendAllBtn');
       const toastEl = document.getElementById('toast');
       const errorBanner = document.getElementById('errorBanner');
       const errorText = document.getElementById('errorText');
@@ -594,9 +734,27 @@
       const sourceView = document.getElementById('sourceView');
       const emptyState = document.getElementById('emptyState');
 
+      const PREFS_STORAGE_KEY = 'html-preview-prefs:v1';
+      const STAGED_STORAGE_PREFIX = 'html-preview-staged:';
+      const MAX_RECENT_FILES = 10;
+      const MAX_STAGED_NOTES = 30;
+
+      function getConversationId() {
+        return (
+          window.sidecar?.conversationId ||
+          new URLSearchParams(window.location.search).get('conversationId') ||
+          'default'
+        );
+      }
+
+      function getStagedStorageKey() {
+        return `${STAGED_STORAGE_PREFIX}${getConversationId()}`;
+      }
+
       const state = {
         workspaceUris: [],
         files: [],
+        recentFiles: [],
         activePath: '',
         activeFileUri: '',
         activeName: '',
@@ -610,11 +768,256 @@
         loading: false,
         bridgeReady: false,
         naturalContentWidth: 0,
+        scrollByPath: Object.create(null),
         pickMode: false,
         currentSelection: null,
         pendingAsk: null,
         sendingAsk: false,
+        stagedNotes: [],
+        sendingStaged: false,
       };
+
+      function loadPrefs() {
+        try {
+          const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
+          if (!raw) return;
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            if (parsed.zoom === 'fit') {
+              state.zoom = 'fit';
+            } else if (parsed.zoom !== undefined) {
+              const n = parseFloat(parsed.zoom);
+              if (Number.isFinite(n) && n >= 0.35 && n <= 2.5) {
+                state.zoom = String(Number(n.toFixed(2)));
+              }
+            }
+            if (typeof parsed.autoReload === 'boolean') {
+              state.autoReload = parsed.autoReload;
+            }
+            if (Array.isArray(parsed.recentFiles)) {
+              state.recentFiles = parsed.recentFiles
+                .filter((r) => r && typeof r.path === 'string' && r.path.trim())
+                .slice(0, MAX_RECENT_FILES)
+                .map((r) => ({
+                  path: r.path,
+                  name: typeof r.name === 'string' && r.name ? r.name : r.path.split(/[\\/]/).pop(),
+                }));
+            }
+          }
+        } catch {
+          // Ignore corrupted prefs
+        }
+      }
+
+      function savePrefs() {
+        try {
+          window.localStorage.setItem(
+            PREFS_STORAGE_KEY,
+            JSON.stringify({
+              zoom: state.zoom,
+              autoReload: state.autoReload,
+              recentFiles: state.recentFiles.slice(0, MAX_RECENT_FILES),
+            })
+          );
+        } catch {
+          // Ignore storage errors
+        }
+      }
+
+      function recordRecentFile(filePath, fileName) {
+        if (!filePath) return;
+        const key = filePath.toLowerCase();
+        state.recentFiles = [
+          { path: filePath, name: fileName || filePath.split(/[\\/]/).pop() },
+          ...state.recentFiles.filter((r) => r.path.toLowerCase() !== key),
+        ].slice(0, MAX_RECENT_FILES);
+        savePrefs();
+      }
+
+      function applyStoredUiPrefs() {
+        const matchingOption = Array.from(zoomSelect.options).find((o) => o.value === state.zoom);
+        if (matchingOption) {
+          zoomSelect.value = state.zoom;
+        }
+        autoReloadBtn.classList.toggle('is-active', state.autoReload);
+        const initialScale = computeEffectiveScale();
+        zoomResetBtn.textContent = `${Math.round(initialScale * 100)}%`;
+      }
+
+      function loadStagedNotes() {
+        try {
+          const raw = window.localStorage.getItem(getStagedStorageKey());
+          if (!raw) {
+            state.stagedNotes = [];
+            return;
+          }
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            state.stagedNotes = parsed
+              .filter((item) => item && typeof item.text === 'string' && item.text.trim())
+              .slice(0, MAX_STAGED_NOTES);
+          }
+        } catch {
+          state.stagedNotes = [];
+        }
+      }
+
+      function saveStagedNotes() {
+        try {
+          window.localStorage.setItem(getStagedStorageKey(), JSON.stringify(state.stagedNotes));
+        } catch {
+          // Ignore storage errors
+        }
+        updateStagedBadge();
+      }
+
+      function updateStagedBadge() {
+        const count = state.stagedNotes.length;
+        stagedCount.textContent = String(count);
+        stagedBtn.classList.toggle('is-hidden', count === 0);
+        stagedModalMeta.textContent = `已暂存 ${count} 条批注，支持逐条补充说明后一次发给 AI`;
+      }
+
+      function addStagedNote(item, comment = '', includeHtml = false) {
+        if (!item || !item.text) return false;
+        if (state.stagedNotes.length >= MAX_STAGED_NOTES) {
+          showError(`待发批注最多暂存 ${MAX_STAGED_NOTES} 条，请先发送或清理`);
+          return false;
+        }
+        const id =
+          (window.crypto && typeof window.crypto.randomUUID === 'function'
+            ? window.crypto.randomUUID()
+            : `note-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+        state.stagedNotes.push({
+          id,
+          path: state.activePath,
+          fileUri: state.activeFileUri,
+          name: state.activeName || state.activePath.split(/[\\/]/).pop() || 'HTML 文件',
+          text: item.text,
+          htmlSnippet: item.htmlSnippet || '',
+          contextHint: item.contextHint || '',
+          includeHtml: Boolean(includeHtml && item.htmlSnippet),
+          comment: (comment || '').trim(),
+          createdAt: Date.now(),
+        });
+        saveStagedNotes();
+        showToast(`已加入待发批注（共 ${state.stagedNotes.length} 条）`);
+        return true;
+      }
+
+      function renderStagedModal() {
+        updateStagedBadge();
+        stagedList.innerHTML = '';
+        if (!state.stagedNotes.length) {
+          const empty = document.createElement('div');
+          empty.style.cssText = 'padding:18px;text-align:center;color:var(--muted);font-size:12px;';
+          empty.textContent = '暂无待发批注，可在页面中划词或框选元素后点击「＋ 待发批注」。';
+          stagedList.appendChild(empty);
+          stagedClearBtn.disabled = true;
+          stagedAttachAllBtn.disabled = true;
+          stagedSendAllBtn.disabled = true;
+          return;
+        }
+        stagedClearBtn.disabled = false;
+        stagedAttachAllBtn.disabled = false;
+        stagedSendAllBtn.disabled = false;
+
+        state.stagedNotes.forEach((note, idx) => {
+          const card = document.createElement('div');
+          card.className = 'staged-item';
+
+          const head = document.createElement('div');
+          head.className = 'staged-item-head';
+
+          const title = document.createElement('span');
+          title.className = 'staged-item-title';
+          const loc = note.contextHint ? ` · ${note.contextHint}` : '';
+          const htmlTag = note.includeHtml && note.htmlSnippet ? ' [含HTML]' : '';
+          title.textContent = `#${idx + 1} ${note.name}${loc}${htmlTag}`;
+          title.title = note.path || note.name;
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'btn';
+          delBtn.style.height = '22px';
+          delBtn.textContent = '删除';
+          delBtn.addEventListener('click', () => {
+            state.stagedNotes = state.stagedNotes.filter((n) => n.id !== note.id);
+            saveStagedNotes();
+            renderStagedModal();
+          });
+
+          head.appendChild(title);
+          head.appendChild(delBtn);
+
+          const excerpt = document.createElement('div');
+          excerpt.className = 'staged-item-excerpt';
+          excerpt.textContent = note.text;
+
+          const commentInput = document.createElement('input');
+          commentInput.type = 'text';
+          commentInput.className = 'staged-item-comment';
+          commentInput.placeholder = '输入针对该条引用的说明或修改要求（可选）';
+          commentInput.value = note.comment || '';
+          commentInput.addEventListener('input', () => {
+            note.comment = commentInput.value;
+            saveStagedNotes();
+          });
+
+          card.appendChild(head);
+          card.appendChild(excerpt);
+          card.appendChild(commentInput);
+          stagedList.appendChild(card);
+        });
+      }
+
+      function openStagedModal() {
+        hideQuoteBar();
+        renderStagedModal();
+        stagedModal.classList.add('is-open');
+      }
+
+      function closeStagedModal() {
+        stagedModal.classList.remove('is-open');
+      }
+
+      function buildStagedBatchSelection(notes) {
+        return notes
+          .map((n, i) => {
+            const loc = n.contextHint ? ` [${n.contextHint}]` : '';
+            const head = `${i + 1}. ${n.name}${loc}`;
+            const body = n.text.trim();
+            const cmt = n.comment ? `\n批注：${n.comment.trim()}` : '';
+            const htmlPart = n.includeHtml && n.htmlSnippet ? `\nHTML:\n${n.htmlSnippet}` : '';
+            return `${head}\n${body}${cmt}${htmlPart}`;
+          })
+          .join('\n\n---\n\n')
+          .slice(0, 12000);
+      }
+
+      function buildStagedBatchMessage(notes, summary) {
+        const blocks = notes.map((n, i) => {
+          const fileLabel = n.path || n.name;
+          const loc = n.contextHint ? ` [${n.contextHint}]` : '';
+          const quoted = n.text
+            .trim()
+            .split('\n')
+            .map((line) => `> ${line}`)
+            .join('\n');
+          const parts = [`### 批注 ${i + 1}（\`${fileLabel}\`${loc}）`, '', quoted];
+          if (n.includeHtml && n.htmlSnippet) {
+            parts.push('', '```html', n.htmlSnippet, '```');
+          }
+          if (n.comment && n.comment.trim()) {
+            parts.push('', `**修改/提问说明**：${n.comment.trim()}`);
+          }
+          return parts.join('\n');
+        });
+        const tail =
+          (summary || '').trim() ||
+          '请结合上述各条批注逐一解答或按要求修改对应 HTML 内容。';
+        return [...blocks, '', '---', '', tail].join('\n');
+      }
 
       let toastTimer = null;
       function showToast(msg, ms = 2200) {
@@ -852,7 +1255,7 @@
         if (state.bridgeReady && previewFrame.contentWindow) {
           postZoomToFrame(scale);
         } else if (allowFallback && state.activePath && !state.loading && !state.bridgeReady) {
-          openHtmlFile(state.activePath, { silent: true });
+          openHtmlFile(state.activePath, { silent: true, preserveScroll: true });
         }
       }
 
@@ -888,7 +1291,28 @@
 
       function renderFileDropdown() {
         fileSelect.innerHTML = '';
-        if (!state.files.length) {
+        const seen = new Set();
+        const combined = [];
+        for (const f of state.files) {
+          const key = f.path.toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          combined.push({
+            path: f.path,
+            label: f.relPath && f.relPath !== f.name ? `${f.name} — ${f.relPath}` : f.name,
+          });
+        }
+        for (const r of state.recentFiles) {
+          const key = r.path.toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          combined.push({
+            path: r.path,
+            label: `${r.name} (最近打开)`,
+          });
+        }
+
+        if (!combined.length) {
           const opt = document.createElement('option');
           opt.value = '';
           opt.textContent = '（未发现 HTML 文件）';
@@ -896,21 +1320,25 @@
           return;
         }
 
-        for (const f of state.files) {
+        for (const item of combined) {
           const opt = document.createElement('option');
-          opt.value = f.path;
-          opt.textContent = f.relPath && f.relPath !== f.name ? `${f.name} — ${f.relPath}` : f.name;
-          if (state.activePath && f.path.toLowerCase() === state.activePath.toLowerCase()) {
+          opt.value = item.path;
+          opt.textContent = item.label;
+          if (state.activePath && item.path.toLowerCase() === state.activePath.toLowerCase()) {
             opt.selected = true;
           }
           fileSelect.appendChild(opt);
         }
       }
 
-      async function openHtmlFile(targetPath, { silent = false } = {}) {
+      async function openHtmlFile(targetPath, { silent = false, preserveScroll = false } = {}) {
         if (!targetPath || state.loading) return;
         state.loading = true;
         if (!silent) showError('');
+        const scrollMem =
+          preserveScroll && state.scrollByPath[targetPath.toLowerCase()]
+            ? state.scrollByPath[targetPath.toLowerCase()]
+            : { x: 0, y: 0 };
         try {
           const res = await apiFetch('/api/html/read', {
             method: 'POST',
@@ -918,6 +1346,8 @@
               path: targetPath,
               origin: window.location.origin,
               zoom: computeEffectiveScale(),
+              scrollX: scrollMem.x,
+              scrollY: scrollMem.y,
             }),
           });
           const data = await res.json();
@@ -934,6 +1364,9 @@
           state.renderedHtml = data.renderedHtml || data.html || '';
           state.bridgeReady = false;
           state.naturalContentWidth = 0;
+          if (!preserveScroll) {
+            state.scrollByPath[data.path.toLowerCase()] = { x: 0, y: 0 };
+          }
           if (state.pickMode) setPickMode(false);
           hideQuoteBar();
 
@@ -946,6 +1379,7 @@
               size: data.size,
             });
           }
+          recordRecentFile(data.path, data.name);
           renderFileDropdown();
           previewFrame.srcdoc = state.renderedHtml;
           sourceView.textContent = state.rawHtml;
@@ -998,7 +1432,7 @@
           if (!res.ok) return;
           const st = await res.json();
           if (st.exists && st.mtimeMs && st.mtimeMs !== state.activeMtimeMs) {
-            await openHtmlFile(state.activePath, { silent: true });
+            await openHtmlFile(state.activePath, { silent: true, preserveScroll: true });
           }
         } catch {
           // Ignore transient polling error
@@ -1044,12 +1478,14 @@
 
       zoomSelect.addEventListener('change', () => {
         state.zoom = zoomSelect.value;
+        savePrefs();
         applyZoomLayout({ allowFallback: true });
       });
 
       zoomResetBtn.addEventListener('click', () => {
         state.zoom = '1';
         zoomSelect.value = '1';
+        savePrefs();
         applyZoomLayout({ allowFallback: true });
       });
 
@@ -1061,6 +1497,7 @@
         if (matchingOption) {
           zoomSelect.value = state.zoom;
         }
+        savePrefs();
         applyZoomLayout({ allowFallback: true });
       }
 
@@ -1070,11 +1507,12 @@
       autoReloadBtn.addEventListener('click', () => {
         state.autoReload = !state.autoReload;
         autoReloadBtn.classList.toggle('is-active', state.autoReload);
+        savePrefs();
       });
 
       reloadBtn.addEventListener('click', () => {
         if (state.activePath) {
-          openHtmlFile(state.activePath);
+          openHtmlFile(state.activePath, { preserveScroll: true });
         } else {
           refreshWorkspaceFiles({ autoSelectFirst: true });
         }
@@ -1147,6 +1585,13 @@
         await attachQuoteToComposer(item, '');
       });
 
+      quoteStageBtn.addEventListener('click', () => {
+        if (!state.currentSelection) return;
+        const item = { ...state.currentSelection };
+        hideQuoteBar();
+        addStagedNote(item, '', item.fromPicker);
+      });
+
       quoteCopyBtn.addEventListener('click', async () => {
         if (!state.currentSelection?.text) return;
         const txt = state.currentSelection.text;
@@ -1185,6 +1630,90 @@
         await attachQuoteToComposer(item, comment);
       });
 
+      askStageBtn.addEventListener('click', () => {
+        if (!state.pendingAsk) return;
+        const item = { ...state.pendingAsk };
+        const comment = askInput.value.trim();
+        const includeHtml = askIncludeHtml.checked;
+        if (addStagedNote(item, comment, includeHtml)) {
+          closeAskModal();
+        }
+      });
+
+      stagedBtn.addEventListener('click', openStagedModal);
+      stagedCloseBtn.addEventListener('click', closeStagedModal);
+      stagedModal.addEventListener('click', (ev) => {
+        if (ev.target === stagedModal) closeStagedModal();
+      });
+
+      stagedClearBtn.addEventListener('click', () => {
+        state.stagedNotes = [];
+        stagedSummaryInput.value = '';
+        saveStagedNotes();
+        renderStagedModal();
+      });
+
+      stagedAttachAllBtn.addEventListener('click', async () => {
+        if (!state.stagedNotes.length) return;
+        const notes = [...state.stagedNotes];
+        const summary = stagedSummaryInput.value.trim();
+        const selection = buildStagedBatchSelection(notes);
+        const primary = notes[notes.length - 1];
+        const uri = primary.fileUri || primary.path || state.activeFileUri || state.activePath;
+        const pageTitle = primary.name || state.activeName || 'HTML Preview';
+
+        if (window.sidecar?.ui?.addArtifactComment) {
+          window.sidecar.ui.addArtifactComment({
+            uri,
+            selection,
+            comment: summary,
+            pageTitle,
+          });
+          state.stagedNotes = [];
+          stagedSummaryInput.value = '';
+          saveStagedNotes();
+          closeStagedModal();
+          showToast(`已将 ${notes.length} 条批注引用到对话输入框`);
+          return;
+        }
+
+        const fallbackText = summary ? `${selection}\n\n汇总要求：${summary}` : selection;
+        try {
+          await copyTextToClipboard(fallbackText);
+          state.stagedNotes = [];
+          stagedSummaryInput.value = '';
+          saveStagedNotes();
+          closeStagedModal();
+          showToast('未检测到宿主对话窗口，已复制全部批注到剪贴板', 2800);
+        } catch {
+          showError('当前环境不支持挂载引用且复制失败');
+        }
+      });
+
+      stagedSendAllBtn.addEventListener('click', async () => {
+        if (!state.stagedNotes.length || state.sendingStaged) return;
+        const count = state.stagedNotes.length;
+        state.sendingStaged = true;
+        stagedSendAllBtn.disabled = true;
+        stagedSendAllBtn.textContent = '发送中...';
+        showError('');
+        try {
+          const message = buildStagedBatchMessage(state.stagedNotes, stagedSummaryInput.value);
+          await sendAskToAgent(message);
+          state.stagedNotes = [];
+          stagedSummaryInput.value = '';
+          saveStagedNotes();
+          closeStagedModal();
+          showToast(`已合并发送 ${count} 条批注给 AI`);
+        } catch (err) {
+          showError(err?.message || '合并发送批注失败');
+        } finally {
+          state.sendingStaged = false;
+          stagedSendAllBtn.disabled = false;
+          stagedSendAllBtn.textContent = '合并发送给 AI';
+        }
+      });
+
       async function submitAskQuestion() {
         if (!state.pendingAsk || state.sendingAsk) return;
         state.sendingAsk = true;
@@ -1219,7 +1748,9 @@
 
       window.addEventListener('keydown', (ev) => {
         if (ev.key === 'Escape') {
-          if (askModal.classList.contains('is-open')) {
+          if (stagedModal.classList.contains('is-open')) {
+            closeStagedModal();
+          } else if (askModal.classList.contains('is-open')) {
             closeAskModal();
           } else if (state.pickMode) {
             setPickMode(false);
@@ -1292,6 +1823,12 @@
           };
           positionQuoteBarFromRect(d.rect, { isSource: false });
         } else if (d.type === 'html-preview-scroll') {
+          if (state.activePath) {
+            state.scrollByPath[state.activePath.toLowerCase()] = {
+              x: Math.max(0, Number(d.scrollX) || 0),
+              y: Math.max(0, Number(d.scrollY) || 0),
+            };
+          }
           hideQuoteBar();
         } else if (d.type === 'html-preview-element-picked') {
           if (!state.pickMode || state.mode !== 'preview') return;
@@ -1322,6 +1859,10 @@
       });
 
       async function init() {
+        loadPrefs();
+        applyStoredUiPrefs();
+        loadStagedNotes();
+        updateStagedBadge();
         const initialFile = getDeepLinkFileParam();
         if (window.sidecar && typeof window.sidecar.getWorkspaceUris === 'function') {
           window.sidecar.onWorkspaceChange((uris) => {
