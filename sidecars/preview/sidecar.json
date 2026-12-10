@@ -14,11 +14,7 @@
       {
         "title": "HTML Preview",
         "path": "/",
-        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
-        "file_extensions": [
-          ".html",
-          ".htm"
-        ]
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE"
       }
     ]
   }

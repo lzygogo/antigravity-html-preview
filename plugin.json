@@ -2,7 +2,7 @@
   "name": "antigravity-html-preview",
   "displayName": "HTML Preview",
   "description": "Local interactive HTML live previewer in the Antigravity auxiliary side pane: workspace auto-discovery, sandboxed iframe rendering, crisp native vector zoom, auto-reload on save, selection quoting & element picker Q&A with AI, and one-click external browser open.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": {
     "name": "lzygogo",
     "url": "https://github.com/lzygogo"

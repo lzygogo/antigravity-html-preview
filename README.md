@@ -7,7 +7,7 @@
       <img src="https://github.com/lzygogo/antigravity-html-preview/actions/workflows/ci.yml/badge.svg" alt="CI" />
     </a>
     <a href="https://github.com/lzygogo/antigravity-html-preview/releases/latest">
-      <img src="https://img.shields.io/badge/Release-v1.1.0-2563eb?style=flat-square" alt="Release" />
+      <img src="https://img.shields.io/badge/Release-v1.1.1-2563eb?style=flat-square" alt="Release" />
     </a>
     <a href="./LICENSE">
       <img src="https://img.shields.io/badge/License-MIT-10b981?style=flat-square" alt="MIT License" />
@@ -42,15 +42,15 @@
 
 ### Option 1: Download Release ZIP (Recommended)
 
-Download `antigravity-html-preview-v1.1.0.zip` from [GitHub Releases](https://github.com/lzygogo/antigravity-html-preview/releases/latest) and extract it into your global Antigravity plugins directory so `plugin.json` sits at `~/.gemini/config/plugins/antigravity-html-preview/plugin.json` (do **not** double-nest folders).
+Download `antigravity-html-preview-v1.1.1.zip` from [GitHub Releases](https://github.com/lzygogo/antigravity-html-preview/releases/latest) and extract it into your global Antigravity plugins directory so `plugin.json` sits at `~/.gemini/config/plugins/antigravity-html-preview/plugin.json` (do **not** double-nest folders).
 
 **Windows (PowerShell)**:
 
 ```powershell
 $pluginsDir = Join-Path $env:USERPROFILE ".gemini\config\plugins"
 New-Item -ItemType Directory -Force -Path $pluginsDir | Out-Null
-$zipPath = Join-Path $env:TEMP "antigravity-html-preview-v1.1.0.zip"
-Invoke-WebRequest -Uri "https://github.com/lzygogo/antigravity-html-preview/releases/latest/download/antigravity-html-preview-v1.1.0.zip" -OutFile $zipPath
+$zipPath = Join-Path $env:TEMP "antigravity-html-preview-v1.1.1.zip"
+Invoke-WebRequest -Uri "https://github.com/lzygogo/antigravity-html-preview/releases/latest/download/antigravity-html-preview-v1.1.1.zip" -OutFile $zipPath
 Expand-Archive -Path $zipPath -DestinationPath $pluginsDir -Force
 Remove-Item $zipPath -Force
 ```
@@ -61,7 +61,7 @@ Remove-Item $zipPath -Force
 PLUGINS_DIR="$HOME/.gemini/config/plugins"
 mkdir -p "$PLUGINS_DIR"
 curl -fsSL -o /tmp/antigravity-html-preview.zip \
-  "https://github.com/lzygogo/antigravity-html-preview/releases/latest/download/antigravity-html-preview-v1.1.0.zip"
+  "https://github.com/lzygogo/antigravity-html-preview/releases/latest/download/antigravity-html-preview-v1.1.1.zip"
 unzip -oq /tmp/antigravity-html-preview.zip -d "$PLUGINS_DIR"
 rm -f /tmp/antigravity-html-preview.zip
 ```

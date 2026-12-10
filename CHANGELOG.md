@@ -2,6 +2,12 @@
 
 All notable changes to **Antigravity HTML Preview** (`antigravity-html-preview`) are documented in this file.
 
+## [1.1.1] - 2026-12-10
+
+### Changed
+- **Disable Automatic Side-Pane Hijacking**: Removed `file_extensions` (`[".html", ".htm"]`) from `sidecars/preview/sidecar.json` so generating or opening `.html` files or `generative_ui` inline artifacts no longer auto-opens or overrides the right-hand side pane. Manual on-demand access via the `+` menu and `sidecar://` preview links remains unchanged.
+- **Skip Preview Capsules for Inline Artifacts**: Updated `rules/AGENTS.md` to only emit `sidecar://` preview links for standalone local project `.html`/`.htm` files, skipping `generative_ui` `<agent-embed>` artifacts.
+
 ## [1.1.0] - 2026-12-07
 
 ### Added
